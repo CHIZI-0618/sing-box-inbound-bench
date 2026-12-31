@@ -207,6 +207,7 @@ type ResourceDelta struct {
 	ClientUserTicks              uint64                          `json:"client_user_ticks,omitempty"`
 	ClientSystemTicks            uint64                          `json:"client_system_ticks,omitempty"`
 	ClientRunNanoseconds         uint64                          `json:"client_run_nanoseconds,omitempty"`
+	ClientIOUnavailable          bool                            `json:"client_io_unavailable,omitempty"`
 	ClientReadBytes              uint64                          `json:"client_read_bytes,omitempty"`
 	ClientWriteBytes             uint64                          `json:"client_write_bytes,omitempty"`
 	ClientRSSBytes               uint64                          `json:"client_rss_bytes,omitempty"`
@@ -224,6 +225,7 @@ type ResourceDelta struct {
 	SubjectUserTicks             uint64                          `json:"subject_user_ticks,omitempty"`
 	SubjectSystemTicks           uint64                          `json:"subject_system_ticks,omitempty"`
 	SubjectRunNanoseconds        uint64                          `json:"subject_run_nanoseconds,omitempty"`
+	SubjectIOUnavailable         bool                            `json:"subject_io_unavailable,omitempty"`
 	SubjectReadBytes             uint64                          `json:"subject_read_bytes,omitempty"`
 	SubjectWriteBytes            uint64                          `json:"subject_write_bytes,omitempty"`
 	SubjectRSSBytes              uint64                          `json:"subject_rss_bytes,omitempty"`

@@ -14,6 +14,7 @@ import (
 )
 
 type ProcessSnapshot struct {
+	IOUnavailable         bool             `json:"io_unavailable,omitempty"`
 	UserTicks             uint64           `json:"user_ticks"`
 	SystemTicks           uint64           `json:"system_ticks"`
 	RunNanoseconds        uint64           `json:"run_nanoseconds"`
@@ -86,15 +87,24 @@ func ReadProcess(pid int) (ProcessSnapshot, error) {
 	} else if !errors.Is(readErr, os.ErrNotExist) && !errors.Is(readErr, os.ErrPermission) {
 		return ProcessSnapshot{}, readErr
 	}
+	// Kernels without CONFIG_TASK_IO_ACCOUNTING omit io or its byte counters.
+	// The following mandatory status read still detects a vanished process.
+	var readOK, writeOK bool
 	if err = readKeyValues(fmt.Sprintf("/proc/%d/io", pid), func(key, value string) {
 		switch key {
 		case "read_bytes":
-			result.ReadBytes, _ = strconv.ParseUint(value, 10, 64)
+			v, e := strconv.ParseUint(value, 10, 64)
+			result.ReadBytes, readOK = v, e == nil
 		case "write_bytes":
-			result.WriteBytes, _ = strconv.ParseUint(value, 10, 64)
+			v, e := strconv.ParseUint(value, 10, 64)
+			result.WriteBytes, writeOK = v, e == nil
 		}
-	}); err != nil && !errors.Is(err, os.ErrPermission) {
+	}); err != nil && !errors.Is(err, os.ErrPermission) && !errors.Is(err, os.ErrNotExist) {
 		return ProcessSnapshot{}, err
+	}
+	result.IOUnavailable = err != nil || !readOK || !writeOK
+	if result.IOUnavailable {
+		result.ReadBytes, result.WriteBytes = 0, 0
 	}
 	if err = readKeyValues(fmt.Sprintf("/proc/%d/status", pid), func(key, value string) {
 		switch key {
@@ -176,12 +186,15 @@ func ReadProcess(pid int) (ProcessSnapshot, error) {
 }
 
 func ProcessDelta(before, after ProcessSnapshot) (ProcessSnapshot, error) {
+	if before.IOUnavailable != after.IOUnavailable {
+		return ProcessSnapshot{}, errors.New("process I/O availability changed")
+	}
 	if after.UserTicks < before.UserTicks || after.SystemTicks < before.SystemTicks || after.RunNanoseconds < before.RunNanoseconds || after.ReadBytes < before.ReadBytes || after.WriteBytes < before.WriteBytes || after.MinorFaults < before.MinorFaults || after.MajorFaults < before.MajorFaults || after.VoluntarySwitches < before.VoluntarySwitches || after.InvoluntarySwitches < before.InvoluntarySwitches {
 		return ProcessSnapshot{}, errors.New("process counters moved backwards")
 	}
 	result := ProcessSnapshot{
 		UserTicks: after.UserTicks - before.UserTicks, SystemTicks: after.SystemTicks - before.SystemTicks, RunNanoseconds: after.RunNanoseconds - before.RunNanoseconds,
-		ReadBytes: after.ReadBytes - before.ReadBytes, WriteBytes: after.WriteBytes - before.WriteBytes,
+		IOUnavailable: after.IOUnavailable, ReadBytes: after.ReadBytes - before.ReadBytes, WriteBytes: after.WriteBytes - before.WriteBytes,
 		MinorFaults: after.MinorFaults - before.MinorFaults, MajorFaults: after.MajorFaults - before.MajorFaults,
 		VoluntarySwitches: after.VoluntarySwitches - before.VoluntarySwitches, InvoluntarySwitches: after.InvoluntarySwitches - before.InvoluntarySwitches,
 		RSSBytes: after.RSSBytes, PSSBytes: after.PSSBytes, USSBytes: after.USSBytes, HighWaterRSSBytes: after.HighWaterRSSBytes,

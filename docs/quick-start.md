@@ -117,3 +117,7 @@ Submit the full directory using the repository issue template, not a screenshot 
 脚本通过临时 Go overlay 调用 daemon 的转换函数，按 CLI 的 protobuf JSON 选项生成
 两份固定样本。升级协议时加 `--update` 后审查差异并同步解析与失败测试。
 历史设备报告只适用于报告记录的版本。
+
+内核未提供进程 I/O 字节计数或权限不足时，结果中的 `client_io_unavailable` 或
+`subject_io_unavailable` 为 true。此时不能把缺失的读写值解释成实测零。
+测量期间可用性发生变化会使本次测量无效。

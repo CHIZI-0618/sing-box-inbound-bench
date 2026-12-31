@@ -5,6 +5,7 @@ package metrics
 import "errors"
 
 type ProcessSnapshot struct {
+	IOUnavailable         bool             `json:"io_unavailable,omitempty"`
 	UserTicks             uint64           `json:"user_ticks"`
 	SystemTicks           uint64           `json:"system_ticks"`
 	RunNanoseconds        uint64           `json:"run_nanoseconds"`

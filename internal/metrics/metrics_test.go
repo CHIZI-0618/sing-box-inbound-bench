@@ -62,3 +62,16 @@ func TestHostDeltaIncludesIdleAndWakeupCounters(t *testing.T) {
 		t.Fatalf("wakeup delta=%+v", got)
 	}
 }
+
+func TestProcessIOAvailability(t *testing.T) {
+	missing := ProcessSnapshot{IOUnavailable: true}
+	if _, err := ProcessDelta(missing, ProcessSnapshot{}); err == nil {
+		t.Fatal("accepted a change in I/O availability")
+	}
+	if d, err := ProcessDelta(missing, missing); err != nil || !d.IOUnavailable {
+		t.Fatalf("missing I/O reported as measured: %+v %v", d, err)
+	}
+	if _, err := ReadProcess(-1); err == nil {
+		t.Fatal("accepted absent process")
+	}
+}
