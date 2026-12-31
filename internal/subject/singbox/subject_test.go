@@ -1,7 +1,9 @@
 package singbox
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"io"
@@ -28,8 +30,14 @@ func TestOwnedRunDirectory(t *testing.T) {
 	}
 }
 
+//go:embed testdata/tc.json
+var tcSample []byte
+
+//go:embed testdata/cgroup.json
+var cgroupSample []byte
+
 func TestValidateEBPFDiagnostics(t *testing.T) {
-	data := []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"cgroup","attachments":[{"interfaceName":"/sys/fs/cgroup/bench","role":"local","mechanism":"cgroup"}],"counters":{},"udpNAT":{}}],"kernelRuntime":{"mapOccupancy":{"status":"available"}}}`)
+	data := cgroupSample
 	valid, message, err := validateEBPFDiagnostics(data, protocol.SubjectConfig{Kind: protocol.SubjectEBPFCgroup, CgroupPath: "/sys/fs/cgroup/bench"})
 	if err != nil || !valid || message != "" {
 		t.Fatalf("valid=%t message=%q err=%v", valid, message, err)
@@ -37,15 +45,6 @@ func TestValidateEBPFDiagnostics(t *testing.T) {
 	valid, _, err = validateEBPFDiagnostics(data, protocol.SubjectConfig{Kind: protocol.SubjectEBPFTC})
 	if err != nil || valid {
 		t.Fatalf("TC proof unexpectedly valid: valid=%t err=%v", valid, err)
-	}
-}
-
-func TestValidateRuntimeDiagnosticsRejectsFailureDelta(t *testing.T) {
-	before := []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"socket_assign","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{"assignmentLookupFailures":"1"},"udpNAT":{}}]}`)
-	after := []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"socket_assign","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{"assignmentLookupFailures":"2"},"udpNAT":{}}]}`)
-	managed := New(protocol.Config{Subject: protocol.SubjectConfig{Kind: protocol.SubjectEBPFTC, OutboundInterface: "eth0"}}, nil)
-	if err := managed.ValidateRuntimeDiagnostics(before, after); err == nil {
-		t.Fatal("accepted an eBPF failure counter increase")
 	}
 }
 
@@ -60,7 +59,7 @@ func (f *fakeRunner) Run(_ context.Context, name string, arguments ...string) ([
 		return []byte(`{"probe":"ok"}`), nil
 	}
 	if len(arguments) > 0 && arguments[0] == "api" {
-		return []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"socket_assign","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{},"udpNAT":{}}]}`), nil
+		return tcSample, nil
 	}
 	return nil, nil
 }
@@ -260,5 +259,56 @@ func TestAutoRedirectRejectsConnectedTarget(t *testing.T) {
 	}
 	if err := managed.Preflight(context.Background()); err == nil || !strings.Contains(err.Error(), "connected prefix") {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+func nextSample(data []byte) []byte {
+	return bytes.ReplaceAll(data, []byte("1700000000000"), []byte("1700000000001"))
+}
+
+func TestRuntimeDiagnosticsContract(t *testing.T) {
+	for _, test := range []struct {
+		kind protocol.SubjectKind
+		data []byte
+	}{{protocol.SubjectEBPFTC, tcSample}, {protocol.SubjectEBPFCgroup, cgroupSample}} {
+		t.Run(string(test.kind), func(t *testing.T) {
+			m := New(protocol.Config{Subject: protocol.SubjectConfig{Kind: test.kind, OutboundInterface: "eth0", CgroupPath: "/sys/fs/cgroup/bench"}}, nil)
+			after := nextSample(test.data)
+			if err := m.ValidateRuntimeDiagnostics(test.data, after); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.ValidateRuntimeDiagnostics(test.data, test.data); err == nil {
+				t.Fatal("accepted stale data")
+			}
+			reject := func(from, to string) {
+				t.Helper()
+				mutated := bytes.Replace(after, []byte(from), []byte(to), 1)
+				if bytes.Equal(mutated, after) || !json.Valid(mutated) {
+					t.Fatalf("invalid mutation %s", from)
+				}
+				if err := m.ValidateRuntimeDiagnostics(test.data, mutated); err == nil {
+					t.Fatalf("accepted %s", to)
+				}
+			}
+			reject(`"schemaVersion": 40`, `"schemaVersion": 39`)
+			reject("inbound-1", "inbound-2")
+			reject("source-1", "source-2")
+			reject(`"available": true`, `"available": false`)
+			reject(`"counterSamples"`, `"missingSamples"`)
+			reject(`"role": "local"`, `"role": "shared"`)
+			reject(`"unrecoverable": false`, `"unrecoverable": true`)
+			reject(`"assignmentLookupFailures": "0"`, `"assignmentLookupFailures": 1`)
+			reject(`"queueDrops": "0"`, `"queueDrops": "1"`)
+			reject(`"queueDrops"`, `"unknownDrops"`)
+			reject(`"tcSKAssignFailures": "0"`, `"tcSKAssignFailures": null`)
+			if test.kind == protocol.SubjectEBPFCgroup {
+				reject(`"cgroupRingbufDropsKnown": true`, `"cgroupRingbufDropsKnown": false`)
+				reject(`"cgroupQueueOverflows": "0"`, `"cgroupQueueOverflows": "1"`)
+			}
+			higher := bytes.Replace(test.data, []byte(`"queueDrops": "0"`), []byte(`"queueDrops": "1"`), 1)
+			if err := m.ValidateRuntimeDiagnostics(higher, after); err == nil {
+				t.Fatal("accepted counter reset")
+			}
+		})
 	}
 }

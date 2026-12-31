@@ -42,3 +42,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y iproute2 iptables procps util-linux
       - name: Test REDIRECT and TPROXY in an isolated namespace
         run: ./scripts/test-netns.sh
+
+  ebpf-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: CHIZI-0618/sing-box
+          ref: ebpf-inbound
+          path: .producer
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: .producer/go.mod
+          cache-dependency-path: .producer/go.sum
+      - name: Compare schema and CLI samples with the daemon
+        run: ./scripts/check-ebpf-contract.sh .producer

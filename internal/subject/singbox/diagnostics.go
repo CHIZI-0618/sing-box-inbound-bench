@@ -34,47 +34,35 @@ func (v *protoUint64) UnmarshalJSON(content []byte) error {
 }
 
 type diagnosticsEnvelope struct {
-	Inbounds      []ebpfInboundDiagnostics `json:"inbounds"`
-	KernelRuntime json.RawMessage          `json:"kernelRuntime"`
+	SchemaVersion int
+	Inbounds      []ebpfInboundDiagnostics
+}
+
+type counterSample struct {
+	Source, InstanceID, Error string
+	Available                 bool
+	ObservedAt                protoUint64
 }
 
 type ebpfInboundDiagnostics struct {
-	Tag                   string                      `json:"tag"`
-	State                 string                      `json:"state"`
-	LocalEnabled          bool                        `json:"localEnabled"`
-	LocalDataPlane        string                      `json:"localDataPlane"`
-	LastError             string                      `json:"lastError"`
-	RecoveryPending       bool                        `json:"recoveryPending"`
-	RecoveryUnrecoverable bool                        `json:"recoveryUnrecoverable"`
-	Attachments           []ebpfAttachmentDiagnostics `json:"attachments"`
-	Counters              ebpfFailureCounters         `json:"counters"`
-	UDPNAT                ebpfUDPNATDiagnostics       `json:"udpNAT"`
-}
-
-type ebpfAttachmentDiagnostics struct {
-	InterfaceName string `json:"interfaceName"`
-	Role          string `json:"role"`
-	Mechanism     string `json:"mechanism"`
-}
-
-type ebpfFailureCounters struct {
-	AssignmentLookupFailures      protoUint64 `json:"assignmentLookupFailures"`
-	TCSocketLookupFailures        protoUint64 `json:"tcSocketLookupFailures"`
-	TCSKAssignFailures            protoUint64 `json:"tcSKAssignFailures"`
-	TCAssignmentUpdateFailures    protoUint64 `json:"tcAssignmentUpdateFailures"`
-	TokenReservationFailures      protoUint64 `json:"tokenReservationFailures"`
-	RewriteFailures               protoUint64 `json:"rewriteFailures"`
-	SharedReconcileFailures       protoUint64 `json:"sharedReconcileFailures"`
-	RecoveryAttempts              protoUint64 `json:"recoveryAttempts"`
-	RecoveryFailures              protoUint64 `json:"recoveryFailures"`
-	FakeIPICMPRewriteFailureDrops protoUint64 `json:"fakeIPICMPRewriteFailureDrops"`
-}
-
-type ebpfUDPNATDiagnostics struct {
-	CapacityEvictions              protoUint64 `json:"capacityEvictions"`
-	QueueDrops                     protoUint64 `json:"queueDrops"`
-	PendingReleaseCapacityRejected protoUint64 `json:"pendingReleaseCapacityRejected"`
-	ReleaseNotificationDrops       protoUint64 `json:"releaseNotificationDrops"`
+	Tag, State, InstanceID string
+	ObservedAt             protoUint64
+	Local                  struct {
+		Enabled   bool
+		DataPlane string
+	}
+	Attachments    []struct{ InterfaceName, Role, Mechanism string }
+	CounterSamples []counterSample
+	Counters       map[string]protoUint64
+	UDP            struct {
+		ReleaseObserver *bool
+		NAT             map[string]protoUint64
+	}
+	Recovery struct {
+		LastError                                                                                                    *string
+		Pending, Unrecoverable, CgroupRingbufDropsKnown                                                              *bool
+		CgroupRingbufDrops, CgroupQueueOverflows, CgroupDeadlineOverflows, CgroupReaderFailures, CgroupSweepFailures *protoUint64
+	}
 }
 
 func (m *Managed) ObserveRuntimeDiagnostics(ctx context.Context) (json.RawMessage, error) {
@@ -82,124 +70,183 @@ func (m *Managed) ObserveRuntimeDiagnostics(ctx context.Context) (json.RawMessag
 	return observation.Data, err
 }
 
-func (m *Managed) ValidateRuntimeDiagnostics(beforeData, afterData json.RawMessage) error {
-	before, err := decodeBenchmarkInbound(beforeData)
-	if err != nil {
-		return fmt.Errorf("decode eBPF diagnostics before measurement: %w", err)
-	}
-	after, err := decodeBenchmarkInbound(afterData)
-	if err != nil {
-		return fmt.Errorf("decode eBPF diagnostics after measurement: %w", err)
-	}
-	valid, message := validateEBPFInbound(after, m.Config.Subject)
-	if !valid {
-		return errors.New(message)
-	}
-	if after.RecoveryPending || after.RecoveryUnrecoverable {
-		return fmt.Errorf("eBPF recovery state changed during measurement: pending=%t unrecoverable=%t", after.RecoveryPending, after.RecoveryUnrecoverable)
-	}
-	if after.LastError != "" && after.LastError != before.LastError {
-		return fmt.Errorf("eBPF runtime reported a new error during measurement: %s", after.LastError)
-	}
-	return validateFailureCounterDeltas(before, after)
-}
-
-func decodeDiagnostics(data []byte) (diagnosticsEnvelope, error) {
-	var diagnostics diagnosticsEnvelope
-	if err := json.Unmarshal(data, &diagnostics); err != nil {
-		return diagnosticsEnvelope{}, err
-	}
-	return diagnostics, nil
-}
-
 func decodeBenchmarkInbound(data []byte) (ebpfInboundDiagnostics, error) {
-	diagnostics, err := decodeDiagnostics(data)
-	if err != nil {
+	var d diagnosticsEnvelope
+	if err := json.Unmarshal(data, &d); err != nil {
 		return ebpfInboundDiagnostics{}, err
 	}
-	for _, inbound := range diagnostics.Inbounds {
-		if inbound.Tag == "benchmark-ebpf-in" {
-			return inbound, nil
-		}
+	if d.SchemaVersion != 40 {
+		return ebpfInboundDiagnostics{}, fmt.Errorf("unsupported eBPF schema %d", d.SchemaVersion)
 	}
-	return ebpfInboundDiagnostics{}, errors.New("benchmark eBPF inbound missing from diagnostics")
+	var match *ebpfInboundDiagnostics
+	for i := range d.Inbounds {
+		if d.Inbounds[i].Tag != "benchmark-ebpf-in" {
+			continue
+		}
+		if match != nil {
+			return ebpfInboundDiagnostics{}, errors.New("ambiguous benchmark eBPF inbound")
+		}
+		match = &d.Inbounds[i]
+	}
+	if match == nil {
+		return ebpfInboundDiagnostics{}, errors.New("benchmark eBPF inbound missing from diagnostics")
+	}
+	return *match, nil
 }
 
 func validateEBPFDiagnostics(data []byte, config protocol.SubjectConfig) (bool, string, error) {
-	inbound, err := decodeBenchmarkInbound(data)
+	d, err := decodeBenchmarkInbound(data)
 	if err != nil {
 		return false, "", err
 	}
-	valid, message := validateEBPFInbound(inbound, config)
-	return valid, message, nil
+	if err = d.validatePath(config); err != nil {
+		return false, err.Error(), nil
+	}
+	return true, "", nil
 }
 
-func validateEBPFInbound(inbound ebpfInboundDiagnostics, config protocol.SubjectConfig) (bool, string) {
-	wantPlane := ebpfDataPlane(config.Kind)
-	if inbound.State != "normal" || !inbound.LocalEnabled || inbound.LocalDataPlane != wantPlane {
-		return false, fmt.Sprintf("runtime state=%s local=%t plane=%s", inbound.State, inbound.LocalEnabled, inbound.LocalDataPlane)
+func (d *ebpfInboundDiagnostics) validatePath(config protocol.SubjectConfig) error {
+	plane := ebpfDataPlane(config.Kind)
+	if d.State != "normal" || !d.Local.Enabled || d.Local.DataPlane != plane {
+		return fmt.Errorf("runtime state=%s local=%t plane=%s", d.State, d.Local.Enabled, d.Local.DataPlane)
 	}
-	for _, attachment := range inbound.Attachments {
-		if attachment.Role != "local" {
+	for _, a := range d.Attachments {
+		if a.Role != "local" || a.InterfaceName == "" {
 			continue
 		}
-		if wantPlane == "cgroup" {
-			if attachment.Mechanism == "cgroup" && filepath.Clean(attachment.InterfaceName) == filepath.Clean(config.CgroupPath) {
-				return true, ""
+		if plane == "cgroup" {
+			if a.Mechanism == "cgroup" && filepath.Clean(a.InterfaceName) == filepath.Clean(config.CgroupPath) {
+				return nil
 			}
-			continue
-		}
-		if attachment.Mechanism != "" && attachment.Mechanism != "cgroup" && (config.OutboundInterface == "" || attachment.InterfaceName == config.OutboundInterface) {
-			return true, ""
+		} else if (a.Mechanism == "tcx" || a.Mechanism == "clsact") && (config.OutboundInterface == "" || config.OutboundInterface == a.InterfaceName) {
+			return nil
 		}
 	}
-	return false, "no matching local attachment"
+	return errors.New("no matching local attachment")
 }
 
-func validateFailureCounterDeltas(before, after ebpfInboundDiagnostics) error {
-	beforeCounters := map[string]uint64{
-		"assignment_lookup_failures":                uint64(before.Counters.AssignmentLookupFailures),
-		"tc_socket_lookup_failures":                 uint64(before.Counters.TCSocketLookupFailures),
-		"tc_sk_assign_failures":                     uint64(before.Counters.TCSKAssignFailures),
-		"tc_assignment_update_failures":             uint64(before.Counters.TCAssignmentUpdateFailures),
-		"token_reservation_failures":                uint64(before.Counters.TokenReservationFailures),
-		"rewrite_failures":                          uint64(before.Counters.RewriteFailures),
-		"shared_reconcile_failures":                 uint64(before.Counters.SharedReconcileFailures),
-		"recovery_attempts":                         uint64(before.Counters.RecoveryAttempts),
-		"recovery_failures":                         uint64(before.Counters.RecoveryFailures),
-		"fake_ip_icmp_rewrite_failure_drops":        uint64(before.Counters.FakeIPICMPRewriteFailureDrops),
-		"udp_nat.capacity_evictions":                uint64(before.UDPNAT.CapacityEvictions),
-		"udp_nat.queue_drops":                       uint64(before.UDPNAT.QueueDrops),
-		"udp_nat.pending_release_capacity_rejected": uint64(before.UDPNAT.PendingReleaseCapacityRejected),
-		"udp_nat.release_notification_drops":        uint64(before.UDPNAT.ReleaseNotificationDrops),
+// Only compare counters backed by the same live producer. A fresh inbound
+// or replacement map may have the same tag and even the same numeric values.
+func (d *ebpfInboundDiagnostics) samples() (map[string]counterSample, error) {
+	if d.InstanceID == "" || d.ObservedAt == 0 {
+		return nil, errors.New("missing inbound identity or timestamp")
 	}
-	afterCounters := map[string]uint64{
-		"assignment_lookup_failures":                uint64(after.Counters.AssignmentLookupFailures),
-		"tc_socket_lookup_failures":                 uint64(after.Counters.TCSocketLookupFailures),
-		"tc_sk_assign_failures":                     uint64(after.Counters.TCSKAssignFailures),
-		"tc_assignment_update_failures":             uint64(after.Counters.TCAssignmentUpdateFailures),
-		"token_reservation_failures":                uint64(after.Counters.TokenReservationFailures),
-		"rewrite_failures":                          uint64(after.Counters.RewriteFailures),
-		"shared_reconcile_failures":                 uint64(after.Counters.SharedReconcileFailures),
-		"recovery_attempts":                         uint64(after.Counters.RecoveryAttempts),
-		"recovery_failures":                         uint64(after.Counters.RecoveryFailures),
-		"fake_ip_icmp_rewrite_failure_drops":        uint64(after.Counters.FakeIPICMPRewriteFailureDrops),
-		"udp_nat.capacity_evictions":                uint64(after.UDPNAT.CapacityEvictions),
-		"udp_nat.queue_drops":                       uint64(after.UDPNAT.QueueDrops),
-		"udp_nat.pending_release_capacity_rejected": uint64(after.UDPNAT.PendingReleaseCapacityRejected),
-		"udp_nat.release_notification_drops":        uint64(after.UDPNAT.ReleaseNotificationDrops),
+	samples := make(map[string]counterSample)
+	for _, s := range d.CounterSamples {
+		if s.Source == "" || s.InstanceID == "" || !s.Available || s.ObservedAt == 0 || s.Error != "" {
+			return nil, fmt.Errorf("unavailable eBPF sample %q: %s", s.Source, s.Error)
+		}
+		if _, ok := samples[s.Source]; ok {
+			return nil, fmt.Errorf("duplicate eBPF sample %q", s.Source)
+		}
+		samples[s.Source] = s
 	}
-	var changed []error
-	for name, beforeValue := range beforeCounters {
-		afterValue := afterCounters[name]
-		if afterValue < beforeValue {
-			changed = append(changed, fmt.Errorf("%s moved backwards (%d -> %d)", name, beforeValue, afterValue))
-		} else if afterValue > beforeValue {
-			changed = append(changed, fmt.Errorf("%s increased by %d", name, afterValue-beforeValue))
+	required := "tc"
+	if d.Local.DataPlane == "cgroup" {
+		required = "cgroup"
+	}
+	if _, ok := samples[required]; !ok {
+		return nil, fmt.Errorf("missing %s sample", required)
+	}
+	return samples, nil
+}
+
+// The CLI emits even zero-valued protobuf scalars. Missing values indicate
+// an incompatible or incomplete observation, never a measured zero.
+func (d *ebpfInboundDiagnostics) failures() (map[string]protoUint64, error) {
+	r := d.Recovery
+	if r.Pending == nil || r.Unrecoverable == nil || r.LastError == nil || d.UDP.ReleaseObserver == nil {
+		return nil, errors.New("incomplete recovery or UDP status")
+	}
+	if *r.Pending || *r.Unrecoverable {
+		return nil, errors.New("eBPF recovery pending or unrecoverable")
+	}
+	result := make(map[string]protoUint64)
+	for _, group := range []struct {
+		prefix string
+		values map[string]protoUint64
+		keys   []string
+	}{
+		{"counters.", d.Counters, []string{
+			"assignmentLookupFailures", "tcSocketLookupFailures", "tcSKAssignFailures", "tcAssignmentUpdateFailures",
+			"tokenReservationFailures", "rewriteFailures", "sharedReconcileFailures", "recoveryAttempts", "recoveryFailures",
+			"fakeIPICMPRewriteFailureDrops", "tcReturnUpdateFailures", "tcReturnConflicts", "tcReturnLookupFailures",
+			"processOwnerUpdateFailures", "processMetadataUpdateFailures",
+		}},
+		{"udp.nat.", d.UDP.NAT, []string{
+			"capacityEvictions", "queueDrops", "pendingReleaseCapacityRejected", "redirectAdmissionFailures",
+			"udpTokenAdmissionFailures", "udpTokenReverseFailures", "udpPeerAdmissionFailures", "tcpPeerAdmissionFailures",
+			"udpRecoveryAdmissionFailures", "sendBusyDrops", "sendTooLargeDrops", "replyRejectedDrops",
+		}},
+	} {
+		for _, name := range group.keys {
+			value, ok := group.values[name]
+			if !ok {
+				return nil, fmt.Errorf("missing %s%s", group.prefix, name)
+			}
+			result[group.prefix+name] = value
 		}
 	}
-	if len(changed) > 0 {
-		return fmt.Errorf("eBPF failure counters changed during measurement: %w", errors.Join(changed...))
+	if d.Local.DataPlane == "cgroup" {
+		for key, value := range map[string]*protoUint64{"cgroupQueueOverflows": r.CgroupQueueOverflows, "cgroupDeadlineOverflows": r.CgroupDeadlineOverflows, "cgroupReaderFailures": r.CgroupReaderFailures, "cgroupSweepFailures": r.CgroupSweepFailures} {
+			if value == nil {
+				return nil, fmt.Errorf("missing recovery.%s", key)
+			}
+			result["recovery."+key] = *value
+		}
+		if *d.UDP.ReleaseObserver {
+			if r.CgroupRingbufDropsKnown == nil || !*r.CgroupRingbufDropsKnown || r.CgroupRingbufDrops == nil {
+				return nil, errors.New("unavailable cgroup ring buffer loss sample")
+			}
+			result["recovery.cgroupRingbufDrops"] = *r.CgroupRingbufDrops
+		}
+	}
+	return result, nil
+}
+
+func (m *Managed) ValidateRuntimeDiagnostics(beforeData, afterData json.RawMessage) error {
+	var before ebpfInboundDiagnostics
+	var samples map[string]counterSample
+	var counters map[string]protoUint64
+	for index, data := range []json.RawMessage{beforeData, afterData} {
+		d, err := decodeBenchmarkInbound(data)
+		if err != nil {
+			return err
+		}
+		if err = d.validatePath(m.Config.Subject); err != nil {
+			return err
+		}
+		current, err := d.samples()
+		if err != nil {
+			return err
+		}
+		failures, err := d.failures()
+		if err != nil {
+			return err
+		}
+		if index == 0 {
+			before, samples, counters = d, current, failures
+			continue
+		}
+		if d.InstanceID != before.InstanceID || d.ObservedAt <= before.ObservedAt || len(samples) != len(current) || *d.UDP.ReleaseObserver != *before.UDP.ReleaseObserver {
+			return errors.New("eBPF instance, sampling time or source set changed unexpectedly")
+		}
+		for name, s := range samples {
+			next := current[name]
+			if next.InstanceID != s.InstanceID || next.ObservedAt <= s.ObservedAt {
+				return fmt.Errorf("stale or replaced eBPF source %s", name)
+			}
+		}
+		if *d.Recovery.LastError != "" && *d.Recovery.LastError != *before.Recovery.LastError {
+			return fmt.Errorf("eBPF runtime reported a new error: %s", *d.Recovery.LastError)
+		}
+		var changed []error
+		for name, value := range counters {
+			if next := failures[name]; next != value {
+				changed = append(changed, fmt.Errorf("%s changed (%d -> %d)", name, value, next))
+			}
+		}
+		return errors.Join(changed...)
 	}
 	return nil
 }

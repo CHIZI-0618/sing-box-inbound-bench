@@ -105,3 +105,15 @@ from aggregation. A complete directory also needs:
 - no mixing of protocol versions, topologies, MTUs or offered loads.
 
 Submit the full directory using the repository issue template, not a screenshot or hand-copied table.
+
+## eBPF 版本与样本验证
+
+保留基准名称 `ebpf-tc`，生成配置、能力探测和运行时证明统一使用
+`socket_assign`。当前基准消费 schema 40。测量前后需要同一入站、同一组计数器来源、
+递增的采样时间和可用的计数器。启用 cgroup 释放事件时还要求内核丢失数已知。
+缺少样本、恢复中、计数器回退或新增丢包时，不能把数据计入排名。
+
+用 `./scripts/check-ebpf-contract.sh ../sing-box` 对照 ebpf-inbound 分支。
+脚本通过临时 Go overlay 调用 daemon 的转换函数，按 CLI 的 protobuf JSON 选项生成
+两份固定样本。升级协议时加 `--update` 后审查差异并同步解析与失败测试。
+历史设备报告只适用于报告记录的版本。

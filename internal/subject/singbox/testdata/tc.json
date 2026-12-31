@@ -1,0 +1,224 @@
+{
+  "inbounds": [
+    {
+      "instanceID": "inbound-1",
+      "observedAt": "1700000000000",
+      "tag": "benchmark-ebpf-in",
+      "state": "normal",
+      "local": {
+        "enabled": true,
+        "dataPlane": "socket_assign",
+        "cgroupAttachMode": "",
+        "bypassRuleSet": {
+          "consistent": false,
+          "pending": false,
+          "policyVersion": "0",
+          "expectedPolicyVersion": "0",
+          "retryCount": "0",
+          "backendState": {}
+        }
+      },
+      "shared": {
+        "enabled": false,
+        "dataPlane": "",
+        "cgroupAttachMode": "",
+        "bypassRuleSet": {
+          "consistent": false,
+          "pending": false,
+          "policyVersion": "0",
+          "expectedPolicyVersion": "0",
+          "retryCount": "0",
+          "backendState": {}
+        }
+      },
+      "selfBypass": {
+        "decision": "",
+        "producer": "",
+        "visibility": "",
+        "cleanup": "",
+        "reclaim": "",
+        "attachment": "",
+        "fallbackReason": "",
+        "reclaimAttempts": "0",
+        "reclaimedSockets": "0",
+        "reclaimFailures": "0",
+        "storageFailures": "0",
+        "cookieFallbacks": "0",
+        "fallbackAttempts": []
+      },
+      "tc": {
+        "backendMode": "",
+        "listenerLookupMode": "",
+        "attachmentMode": "",
+        "deliveryInterface": "",
+        "deliveryInterfaceIndex": 0,
+        "networkNamespace": "",
+        "routingMark": 0,
+        "routingTable": 0,
+        "routingPriority": 0,
+        "routingSlot": 0,
+        "attachmentCount": 0,
+        "retiredAttachmentCount": 0,
+        "retiredDeliveryCount": 0,
+        "requiresRebuild": false,
+        "healthStatus": "",
+        "networkGeneration": "0",
+        "assignment": {
+          "usageKnown": false,
+          "entries": "0",
+          "capacity": "0",
+          "sampledPeak": "0",
+          "pressure": false,
+          "runs": "0",
+          "partial": "0",
+          "scanned": "0",
+          "removed": "0",
+          "missing": "0",
+          "superseded": "0",
+          "inFlight": "0",
+          "complete": false,
+          "failure": "",
+          "failureMap": ""
+        },
+        "returns": {
+          "usageKnown": false,
+          "entries": "0",
+          "capacity": "0",
+          "sampledPeak": "0",
+          "scanned": "0",
+          "removed": "0"
+        },
+        "udpListenerLookupMode": "",
+        "udpListenerLookupFallback": ""
+      },
+      "udp": {
+        "sessionCount": "0",
+        "cleanupMode": "",
+        "userspaceCleanupMode": "",
+        "storageMode": "",
+        "timeMode": "",
+        "state": "",
+        "recoveryMode": "",
+        "mapPressure": "",
+        "networkGeneration": 0,
+        "releaseObserver": false,
+        "releaseFallbackReason": "",
+        "releaseProgram": "",
+        "nat": {
+          "activeSessions": "0",
+          "createdSessions": "0",
+          "capacityEvictions": "0",
+          "queueDrops": "0",
+          "socketReleaseEvents": "0",
+          "socketReleaseMatched": "0",
+          "pendingReleaseCapacityRejected": "0",
+          "redirectAdmissionFailures": "0",
+          "udpTokenAdmissionFailures": "0",
+          "udpTokenReverseFailures": "0",
+          "udpPeerAdmissionFailures": "0",
+          "tcpPeerAdmissionFailures": "0",
+          "udpRecoveryAdmissionFailures": "0",
+          "sendBusyDrops": "0",
+          "sendTooLargeDrops": "0",
+          "queueDepth": "0",
+          "queueCapacity": "0",
+          "writeCalls": "0",
+          "writeBatches": "0",
+          "writePackets": "0",
+          "queueBytes": "0",
+          "queueByteCapacity": "0",
+          "replyRejectedDrops": "0"
+        },
+        "replySockets": {
+          "count": "0",
+          "peak": "0",
+          "evicted": "0",
+          "capacityRejected": "0"
+        },
+        "receive": []
+      },
+      "recovery": {
+        "lastError": "",
+        "currentIssue": "",
+        "pending": false,
+        "unrecoverable": false,
+        "cgroupRingbufDrops": "0",
+        "cgroupQueueOverflows": "0",
+        "cgroupDeadlineOverflows": "0",
+        "cgroupReaderFailures": "0",
+        "cgroupSweeps": "0",
+        "cgroupPartialSweeps": "0",
+        "cgroupSweepFailures": "0",
+        "cgroupRingbufDropsKnown": false,
+        "cgroupReclaim": null
+      },
+      "policy": {
+        "epoch": {
+          "localConfirmed": "0",
+          "localExpected": "0",
+          "sharedConfirmed": "0",
+          "sharedExpected": "0",
+          "converged": false
+        }
+      },
+      "selections": {},
+      "fakeIPICMPReply": false,
+      "waitingRoles": [],
+      "waitingInterfaces": [],
+      "attachments": [
+        {
+          "interfaceName": "eth0",
+          "interfaceIndex": 0,
+          "role": "local",
+          "framing": "",
+          "mechanism": "tcx",
+          "icmpEchoReply": false,
+          "slot": 0,
+          "selections": {}
+        }
+      ],
+      "counters": {
+        "assignmentLookupFailures": "0",
+        "tcSocketLookupFailures": "0",
+        "tcSKAssignFailures": "0",
+        "tcAssignmentUpdateFailures": "0",
+        "tcLocalFragmentPasses": "0",
+        "tcSharedFragmentPasses": "0",
+        "tokenReservationFailures": "0",
+        "rewriteFailures": "0",
+        "sharedIngressFragmentPasses": "0",
+        "sharedEgressFragmentPasses": "0",
+        "sharedReconcileFailures": "0",
+        "recoveryAttempts": "0",
+        "recoverySuccesses": "0",
+        "recoveryFailures": "0",
+        "fakeIPICMPReplies": "0",
+        "fakeIPICMPPassThrough": "0",
+        "fakeIPICMPRewriteFailureDrops": "0",
+        "tcReturnUpdateFailures": "0",
+        "tcReturnConflicts": "0",
+        "tcReturnLookupFailures": "0",
+        "tcReturnFlowMissing": "0",
+        "tcReturnGenerationMismatch": "0",
+        "tcReturnFragmentMissing": "0",
+        "tcReturnFragmentExpired": "0",
+        "processOwnerUpdateFailures": "0",
+        "processMetadataUpdateFailures": "0",
+        "assignmentLookupMissing": "0",
+        "assignmentLookupStale": "0"
+      },
+      "counterSamples": [
+        {
+          "source": "tc",
+          "available": true,
+          "observedAt": "1700000000000",
+          "error": "",
+          "instanceID": "source-1"
+        }
+      ],
+      "kernelRuntime": null
+    }
+  ],
+  "kernelRuntime": null,
+  "schemaVersion": 40
+}
