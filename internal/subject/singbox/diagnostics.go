@@ -135,10 +135,7 @@ func validateEBPFDiagnostics(data []byte, config protocol.SubjectConfig) (bool, 
 }
 
 func validateEBPFInbound(inbound ebpfInboundDiagnostics, config protocol.SubjectConfig) (bool, string) {
-	wantPlane := "tc"
-	if config.Kind == protocol.SubjectEBPFCgroup {
-		wantPlane = "cgroup"
-	}
+	wantPlane := ebpfDataPlane(config.Kind)
 	if inbound.State != "normal" || !inbound.LocalEnabled || inbound.LocalDataPlane != wantPlane {
 		return false, fmt.Sprintf("runtime state=%s local=%t plane=%s", inbound.State, inbound.LocalEnabled, inbound.LocalDataPlane)
 	}

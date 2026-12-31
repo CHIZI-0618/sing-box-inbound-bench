@@ -86,10 +86,7 @@ func GenerateConfig(config protocol.Config) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("workload target: %w", err)
 		}
-		plane := "tc"
-		if config.Subject.Kind == protocol.SubjectEBPFCgroup {
-			plane = "cgroup"
-		}
+		plane := ebpfDataPlane(config.Subject.Kind)
 		local := map[string]any{
 			"enabled": true, "data_plane": plane, "dns_mode": "off", "ipv6": target.Addr().Is6(),
 			"bypass_private_address": false, "include_uid": config.Subject.IncludeUID,
@@ -130,4 +127,12 @@ func splitAddress(address string) (string, uint16, error) {
 		return "", 0, fmt.Errorf("invalid port %q", rawPort)
 	}
 	return host, uint16(port), nil
+}
+
+// Keep benchmark subject names stable while using sing-box's data plane names.
+func ebpfDataPlane(kind protocol.SubjectKind) string {
+	if kind == protocol.SubjectEBPFCgroup {
+		return "cgroup"
+	}
+	return "socket_assign"
 }

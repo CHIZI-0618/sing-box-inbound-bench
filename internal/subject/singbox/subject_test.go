@@ -41,8 +41,8 @@ func TestValidateEBPFDiagnostics(t *testing.T) {
 }
 
 func TestValidateRuntimeDiagnosticsRejectsFailureDelta(t *testing.T) {
-	before := []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"tc","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{"assignmentLookupFailures":"1"},"udpNAT":{}}]}`)
-	after := []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"tc","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{"assignmentLookupFailures":"2"},"udpNAT":{}}]}`)
+	before := []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"socket_assign","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{"assignmentLookupFailures":"1"},"udpNAT":{}}]}`)
+	after := []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"socket_assign","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{"assignmentLookupFailures":"2"},"udpNAT":{}}]}`)
 	managed := New(protocol.Config{Subject: protocol.SubjectConfig{Kind: protocol.SubjectEBPFTC, OutboundInterface: "eth0"}}, nil)
 	if err := managed.ValidateRuntimeDiagnostics(before, after); err == nil {
 		t.Fatal("accepted an eBPF failure counter increase")
@@ -60,7 +60,7 @@ func (f *fakeRunner) Run(_ context.Context, name string, arguments ...string) ([
 		return []byte(`{"probe":"ok"}`), nil
 	}
 	if len(arguments) > 0 && arguments[0] == "api" {
-		return []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"tc","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{},"udpNAT":{}}]}`), nil
+		return []byte(`{"inbounds":[{"tag":"benchmark-ebpf-in","state":"normal","localEnabled":true,"localDataPlane":"socket_assign","attachments":[{"interfaceName":"eth0","role":"local","mechanism":"tcx"}],"counters":{},"udpNAT":{}}]}`), nil
 	}
 	return nil, nil
 }
@@ -120,6 +120,9 @@ func TestManagedEBPFDryRunLifecycle(t *testing.T) {
 	}
 	if commands.runs[0][1] != "tools" || commands.runs[1][1] != "check" || commands.runs[2][1] != "api" || commands.runs[3][1] != "api" {
 		t.Fatalf("runs=%v", commands.runs)
+	}
+	if got := strings.Join(commands.runs[0], " "); !strings.Contains(got, "--local-data-plane socket_assign ") {
+		t.Fatalf("probe=%s", got)
 	}
 	if got := commands.runs[2]; len(got) < 7 || got[2] != "--url" || got[4] != "--secret" || got[6] != "ebpf" {
 		t.Fatalf("api command=%v", got)

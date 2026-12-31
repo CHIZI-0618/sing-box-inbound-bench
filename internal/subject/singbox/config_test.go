@@ -21,7 +21,7 @@ func TestGenerateEBPFConfigs(t *testing.T) {
 			}
 			inbound := decoded["inbounds"].([]any)[0].(map[string]any)
 			local := inbound["local"].(map[string]any)
-			wantPlane := "tc"
+			wantPlane := "socket_assign"
 			if kind == protocol.SubjectEBPFCgroup {
 				wantPlane = "cgroup"
 			}

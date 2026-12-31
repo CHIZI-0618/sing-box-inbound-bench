@@ -132,10 +132,7 @@ func (m *Managed) Preflight(ctx context.Context) error {
 		return err
 	}
 	if m.Config.Subject.Kind == protocol.SubjectEBPFTC || m.Config.Subject.Kind == protocol.SubjectEBPFCgroup {
-		plane := "tc"
-		if m.Config.Subject.Kind == protocol.SubjectEBPFCgroup {
-			plane = "cgroup"
-		}
+		plane := ebpfDataPlane(m.Config.Subject.Kind)
 		target, parseErr := netip.ParseAddrPort(m.Config.Workload.Target)
 		if parseErr != nil {
 			return parseErr
