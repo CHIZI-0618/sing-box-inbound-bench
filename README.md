@@ -18,7 +18,7 @@
 
 ## 版本与证据
 
-当前数据协议为 `inbound-bench/v3`，eBPF 诊断使用 schema 40。
+当前数据协议为 `inbound-bench/v3`，eBPF 诊断使用 schema 41。
 所有非 raw 测试使用同一份启用 `with_ebpf` 的 sing-box，诊断通过内置 API 获取。
 预热前后验证路径，正式测量前后另取一对轻量样本。计时期间不轮询诊断。
 

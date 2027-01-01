@@ -290,7 +290,7 @@ func TestRuntimeDiagnosticsContract(t *testing.T) {
 					t.Fatalf("accepted %s", to)
 				}
 			}
-			reject(`"schemaVersion": 40`, `"schemaVersion": 39`)
+			reject(`"schemaVersion": 41`, `"schemaVersion": 40`)
 			reject("inbound-1", "inbound-2")
 			reject("source-1", "source-2")
 			reject(`"available": true`, `"available": false`)

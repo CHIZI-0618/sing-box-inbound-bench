@@ -75,7 +75,7 @@ func decodeBenchmarkInbound(data []byte) (ebpfInboundDiagnostics, error) {
 	if err := json.Unmarshal(data, &d); err != nil {
 		return ebpfInboundDiagnostics{}, err
 	}
-	if d.SchemaVersion != 40 {
+	if d.SchemaVersion != 41 {
 		return ebpfInboundDiagnostics{}, fmt.Errorf("unsupported eBPF schema %d", d.SchemaVersion)
 	}
 	var match *ebpfInboundDiagnostics
@@ -170,7 +170,8 @@ func (d *ebpfInboundDiagnostics) failures() (map[string]protoUint64, error) {
 		{"counters.", d.Counters, []string{
 			"assignmentLookupFailures", "tcSocketLookupFailures", "tcSKAssignFailures", "tcAssignmentUpdateFailures",
 			"tokenReservationFailures", "rewriteFailures", "sharedReconcileFailures", "recoveryAttempts", "recoveryFailures",
-			"fakeIPICMPRewriteFailureDrops", "tcReturnUpdateFailures", "tcReturnConflicts", "tcReturnLookupFailures",
+			"fakeIPICMPRewriteFailureDrops", "tcReturnUpdateFailures", "tcReturnConflicts",
+			"tcReturnFlowMissing", "tcReturnGenerationMismatch", "tcReturnFragmentMissing", "tcReturnFragmentExpired",
 			"processOwnerUpdateFailures", "processMetadataUpdateFailures",
 		}},
 		{"udp.nat.", d.UDP.NAT, []string{

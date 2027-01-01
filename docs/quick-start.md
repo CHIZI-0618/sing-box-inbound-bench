@@ -110,7 +110,7 @@ Submit the full directory using the repository issue template, not a screenshot 
 
 ## 6. Verify the eBPF contract
 
-The benchmark protocol is `inbound-bench/v3`. The daemon diagnostics schema is 40.
+The benchmark protocol is `inbound-bench/v3`. The daemon diagnostics schema is 41.
 The subject `ebpf-tc` uses `socket_assign` in generated configurations, preflight
 and runtime checks. The benchmark executable itself needs no eBPF tag.
 

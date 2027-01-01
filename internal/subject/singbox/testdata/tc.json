@@ -38,13 +38,11 @@
         "cleanup": "",
         "reclaim": "",
         "attachment": "",
-        "fallbackReason": "",
         "reclaimAttempts": "0",
         "reclaimedSockets": "0",
         "reclaimFailures": "0",
         "storageFailures": "0",
-        "cookieFallbacks": "0",
-        "fallbackAttempts": []
+        "cookieFallbacks": "0"
       },
       "tc": {
         "backendMode": "",
@@ -121,7 +119,6 @@
           "sendBusyDrops": "0",
           "sendTooLargeDrops": "0",
           "queueDepth": "0",
-          "queueCapacity": "0",
           "writeCalls": "0",
           "writeBatches": "0",
           "writePackets": "0",
@@ -197,7 +194,6 @@
         "fakeIPICMPRewriteFailureDrops": "0",
         "tcReturnUpdateFailures": "0",
         "tcReturnConflicts": "0",
-        "tcReturnLookupFailures": "0",
         "tcReturnFlowMissing": "0",
         "tcReturnGenerationMismatch": "0",
         "tcReturnFragmentMissing": "0",
@@ -220,5 +216,5 @@
     }
   ],
   "kernelRuntime": null,
-  "schemaVersion": 40
+  "schemaVersion": 41
 }
