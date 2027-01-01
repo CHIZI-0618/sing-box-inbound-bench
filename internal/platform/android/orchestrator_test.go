@@ -248,3 +248,39 @@ func findCall(calls [][]string, want string) int {
 func findCallContaining(calls [][]string, want string) int {
 	return slices.IndexFunc(calls, func(call []string) bool { return strings.Contains(strings.Join(call, " "), want) })
 }
+
+func TestReadDeviceConfigTargetTranslation(t *testing.T) {
+	root := t.TempDir()
+	fixture := filepath.Join(root, "fixture")
+	if err := os.WriteFile(fixture, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(root, "android.json")
+	config := DeviceConfig{RemoteRoot: "/data/local/tmp/sing-box", BenchmarkBinary: fixture, SingBoxBinary: fixture, MatrixConfig: fixture, LocalOutputDirectory: root,
+		TargetTranslation: &TargetTranslationConfig{VirtualTarget: "192.0.2.1:19090", PhysicalTarget: "192.0.2.2:19090", DirectMark: 1, DirectMarkMask: 255}}
+	for _, test := range []struct {
+		name, target string
+		mask         uint32
+		valid        bool
+	}{
+		{"valid", "192.0.2.1:19090", 255, true},
+		{"zero mask", "192.0.2.1:19090", 0, false},
+		{"IPv6", "[::1]:19090", 255, false},
+		{"bad port", "192.0.2.1:65536", 255, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config.TargetTranslation.VirtualTarget = test.target
+			config.TargetTranslation.DirectMarkMask = test.mask
+			if err := protocol.WriteJSON(name, config); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ReadDeviceConfig(name)
+			if (err == nil) != test.valid {
+				t.Fatalf("valid=%t error=%v", test.valid, err)
+			}
+			if test.valid && (got.TargetTranslation == nil || *got.TargetTranslation != *config.TargetTranslation) {
+				t.Fatal("translation changed during decoding")
+			}
+		})
+	}
+}
