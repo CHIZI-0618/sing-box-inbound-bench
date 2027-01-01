@@ -21,8 +21,8 @@ dependency revisions and build tags with the submitted result.
 Use a wired server that is faster than the DUT path. TCP and UDP can listen on the same numeric port:
 
 ```sh
-./inbound-bench tcp-server -listen 192.168.254.2:19090
-./inbound-bench udp-server -listen 192.168.254.2:19090
+./build/inbound-bench tcp-server -listen 192.168.254.2:19090
+./build/inbound-bench udp-server -listen 192.168.254.2:19090
 ```
 
 Do not run the server through a VPN, proxy, NAT or firewall rule that changes the observed client
@@ -31,7 +31,7 @@ tuple. Confirm the raw baseline first.
 ## 3. Generate the matrix
 
 ```sh
-./inbound-bench generate-matrix \
+./build/inbound-bench generate-matrix \
   --preset smoke \
   --output matrix-lan.json \
   --matrix-id device-link-date \
@@ -68,13 +68,15 @@ that should collect independent failures despite invalid cases.
 
 The generator gives every non-raw subject the same loopback sing-box API service so its idle memory
 and CPU cost is not charged only to eBPF. It invokes `sing-box api ebpf` only for eBPF subjects and
-only immediately before and after the timed workload. Connected and unconnected UDP are separate
+takes observations before and after path-proof warmup (with possible startup retries),
+then a separate pair around the timed workload. These are lightweight requests without
+`--deep`. Missing occupancy does not establish an empty map. Connected and unconnected UDP are separate
 workload keys and must not be merged.
 
 ## 4. Execute and resume
 
 ```sh
-sudo ./inbound-bench matrix -config matrix-lan.json
+sudo ./build/inbound-bench matrix -config matrix-lan.json
 ```
 
 On interruption, set `resume` to `true` in an otherwise identical matrix and run it again. A result
@@ -82,20 +84,20 @@ is skipped only when its JSON is complete and uses the current protocol version.
 without rerunning traffic:
 
 ```sh
-./inbound-bench summarize -config matrix-lan.json
+./build/inbound-bench summarize -config matrix-lan.json
 ```
 
 ## 5. Decide whether results are publishable
 
-Review `state.json`, `summary.json`, `summary.md`, every invalid repetition and all artifacts. Blocks
+Review `state.json`, `summary.json`, `summary.md`, every invalid repetition and all artifacts. When `raw_control` is configured, blocks
 without a valid before/after raw control pair, or with more than 5% raw throughput drift, are excluded
-from aggregation. A complete directory also needs:
+from aggregation. Without it, summaries are diagnostic only. A complete directory also needs:
 
 - valid interception proof for every included repetition;
 - `restore_verified=true` for every included repetition;
 - zero corruption and no infrastructure or lifecycle error; TCP short/idle failures and UDP loss must remain
   visible as measured reliability outcomes instead of being discarded;
-- no eBPF attachment/state/recovery change or failure-counter increase between runtime snapshots;
+- a matching path and normal state in both samples, no pending or unrecoverable recovery, no new error and unchanged monitored failure counters;
 - stable temperature/frequency conditions and a non-bottlenecked server;
 - for TCP short outliers, inspect `connect_latency_ns`, `application_latency_ns` and
   `resources.system_tcp` together; a roughly one-second connect spike accompanied by
@@ -106,18 +108,23 @@ from aggregation. A complete directory also needs:
 
 Submit the full directory using the repository issue template, not a screenshot or hand-copied table.
 
-## eBPF 版本与样本验证
+## 6. Verify the eBPF contract
 
-保留基准名称 `ebpf-tc`，生成配置、能力探测和运行时证明统一使用
-`socket_assign`。当前基准消费 schema 40。测量前后需要同一入站、同一组计数器来源、
-递增的采样时间和可用的计数器。启用 cgroup 释放事件时还要求内核丢失数已知。
-缺少样本、恢复中、计数器回退或新增丢包时，不能把数据计入排名。
+The benchmark protocol is `inbound-bench/v3`. The daemon diagnostics schema is 40.
+The subject `ebpf-tc` uses `socket_assign` in generated configurations, preflight
+and runtime checks. The benchmark executable itself needs no eBPF tag.
 
-用 `./scripts/check-ebpf-contract.sh ../sing-box` 对照 ebpf-inbound 分支。
-脚本通过临时 Go overlay 调用 daemon 的转换函数，按 CLI 的 protobuf JSON 选项生成
-两份固定样本。升级协议时加 `--update` 后审查差异并同步解析与失败测试。
-历史设备报告只适用于报告记录的版本。
+Compare the same inbound instance and set of available counter sources with
+unchanged source identities and increasing timestamps. When the cgroup release
+observer is enabled, the kernel loss count must be known. A reset of a monitored
+counter also invalidates the sample. Review the complete attachment list manually.
 
-内核未提供进程 I/O 字节计数或权限不足时，结果中的 `client_io_unavailable` 或
-`subject_io_unavailable` 为 true。此时不能把缺失的读写值解释成实测零。
-测量期间可用性发生变化会使本次测量无效。
+From the benchmark root, run `./scripts/check-ebpf-contract.sh ../sing-box` against
+the `ebpf-inbound` checkout. A temporary Go overlay renders the daemon fixtures
+using the CLI protobuf JSON settings. To update a contract, append `--update`,
+inspect both fixtures and update the parser and negative tests together.
+
+`client_io_unavailable` and `subject_io_unavailable` distinguish unavailable
+process I/O accounting from measured zero. A change in availability during
+measurement invalidates the repetition. Keep historical results tied to the
+original version and review logs and device snapshots for private data before sharing.
