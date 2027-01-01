@@ -25,6 +25,10 @@ jobs:
           git diff --check
       - name: Validate JSON syntax
         run: find configs schema -name '*.json' -print0 | xargs -0 -n1 python3 -m json.tool >/dev/null
+      - name: Validate examples and generated matrices against JSON Schema
+        run: |
+          npm install --prefix "$RUNNER_TEMP/schema" --ignore-scripts --no-save ajv@8.20.0
+          NODE_PATH="$RUNNER_TEMP/schema/node_modules" node scripts/check-configs.cjs
       - name: Cross-build Android and Windows
         run: |
           CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -o build/inbound-bench-android-arm64 ./cmd/inbound-bench

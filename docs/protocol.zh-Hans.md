@@ -439,7 +439,7 @@ Android/Linux 系统的普遍排名。
 
 ## 15. 自动验证边界
 
-GitHub Actions 在 Ubuntu 上执行单元测试、race、vet、gofmt、JSON 语法检查，以及
+GitHub Actions 在 Ubuntu 上执行单元测试、race、vet、gofmt、JSON 语法检查、示例和生成矩阵的 Schema 校验、诊断契约比对，以及
 Android arm64/Windows amd64 交叉构建。单独的 root network namespace job 会实际安装
 run-scoped 规则，验证 TCP REDIRECT、TCP TPROXY 和 UDP TPROXY 的包确实进入目标 listener，
 专属 chain counters 增长，并在结束后确认 chain 不存在。测试预先编译为单个二进制再进入
