@@ -93,10 +93,9 @@ server USB interface:  192.168.254.2/30
 
 不配置默认网关和 DNS。服务端只监听 `192.168.254.2`。
 
-注意：当前 eBPF local TC 跟随 Android default-interface monitor，不会仅因目标存在
-USB connected route 就自动挂到 USB 接口。测试工具必须以可回滚的专用 policy rule
-和 route table 让 monitor 选择 USB 接口，并在运行时证明 attachment 确实位于
-`ncm*`、`rndis*` 或 `usb*`。该规则不得匹配正常用户流量。
+本机 `socket_assign` 跟随默认接口。只有 USB 直连路由时，默认接口仍可能是 WLAN。
+工具不会代为改变默认路由。运行前核对拓扑，并在诊断中证明已挂载到预期的 USB 接口。
+未能证明时，该结果不能用于 USB 比较。
 
 ADB 与 USB Ethernet 共享物理链路。正式计时期间不得持续轮询 `adb shell`、实时拉取
 日志或传输文件；DUT 在本地缓存指标，case 结束后再统一读取。
@@ -148,25 +147,20 @@ outbound。不得用稳定版测试一个入站、开发版测试另一个入站
   loopback sing-box API 服务，用于消除基线差异，eBPF 查询发生在计时窗口外；
 - 路由目标使用字面量 IP；
 - direct outbound 固定到被测物理接口；
-- 透明方案只接管 benchmark UID、目标 `/32` 和测试端口；
+- 各方案按自身能力限定流量。TUN 按 UID 和目标主机路由筛选，eBPF 按 UID、协议和地址族筛选，
+  不限制为单个目标及端口。请隔离测试 UID 的其他流量；
 - eBPF `bypass_private_address` 必须为 `false`；
 - TUN + auto_redirect 不配置 `bypass` action，确保测试流量实际进入 sing-box；
 - `udp_timeout` 统一为 `5m`；
-- UDP mapping/filtering 统一为 endpoint-independent；
-- 主对比的 UDP NAT 容量统一为 `1024`；默认配置行为另开矩阵，不与容量归一化结果
-  混合；
+- TUN 和 UDP TProxy 显式设置 `endpoint_independent` 映射与过滤，`udp_nat_max` 为 `1024`。
+  direct 和 eBPF 使用各自的会话实现，不能据此宣称不同方案的 NAT 容量相同；
 - MTU 主测试为 1500；USB 若实际 MTU 不同，应统一到链路共同支持的相同值；
 - 不启用 MPTCP、TLS、QUIC 加密等会掩盖入站开销的额外工作。
 
 Android ADB root 环境在配置中用 `execution.worker_uid` 固定负载 UID。eBPF subject 必须
-只配置一个相同的 `include_uid`；worker 先加入专用 cgroup，再切换 UID，最后通知
-controller 开始采样和创建 socket。controller 与 sing-box 必须留在该 cgroup 外。
-
-也可以在手工诊断时显式降权运行独立客户端，例如：
-
-```sh
-su 2000 -c '/data/local/tmp/inbound-bench client ...'
-```
+只配置一个相同的 `include_uid`。创建负载套接字前，worker 切换到测试 UID。
+仅 `ebpf-cgroup` 的 worker 还会在切换 UID 前进入专用 cgroup。
+controller 与 sing-box 必须留在该 cgroup 外。
 
 eBPF cgroup 测试使用 run-scoped 专用子 cgroup，只将 benchmark worker 放入其中，避免
 为了测试在 Android 根 cgroup 与 netd 竞争 attachment。runner 会先证明该路径不存在，

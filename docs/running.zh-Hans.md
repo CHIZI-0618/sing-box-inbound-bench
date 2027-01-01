@@ -5,10 +5,10 @@
 本机最小闭环示例：
 
 ```sh
-go build -o inbound-bench ./cmd/inbound-bench
-./inbound-bench tcp-server -listen 127.0.0.1:19090
+go build -o build/inbound-bench ./cmd/inbound-bench
+./build/inbound-bench tcp-server -listen 127.0.0.1:19090
 # 在另一个终端运行；raw 会拒绝在发现 sing-box 进程时继续：
-./inbound-bench run -config configs/raw-tcp-echo.json
+./build/inbound-bench run -config configs/raw-tcp-echo.json
 ```
 
 服务端也可使用 `udp-server`。配置解析拒绝未知字段，结果目录已经存在时拒绝覆盖；API
@@ -28,11 +28,11 @@ UDP PPS 的 Ops/s 与 Mbit/s 使用 offered-load 的 active 窗口；超时收�
 矩阵冒烟示例：
 
 ```sh
-./inbound-bench matrix -config configs/matrix-raw-smoke.json
+./build/inbound-bench matrix -config configs/matrix-raw-smoke.json
 # 中断后，将配置中的 resume 改为 true；已存在且能完整解码的结果不会重跑。
-./inbound-bench matrix -config configs/matrix-raw-smoke.json
+./build/inbound-bench matrix -config configs/matrix-raw-smoke.json
 # 也可只重新生成汇总：
-./inbound-bench summarize -config configs/matrix-raw-smoke.json
+./build/inbound-bench summarize -config configs/matrix-raw-smoke.json
 ```
 
 恢复执行会比较脱敏后的完整矩阵配置；seed、case、工作负载或 subject 参数发生变化时
@@ -41,7 +41,7 @@ UDP PPS 的 Ops/s 与 Mbit/s 使用 offered-load 的 active 窗口；超时收�
 生成完整 LAN/USB 横评矩阵：
 
 ```sh
-./inbound-bench generate-matrix \
+./build/inbound-bench generate-matrix \
   --preset full \
   --output matrix-lan.json \
   --matrix-id pixel8-usb-20260915 \
@@ -82,8 +82,8 @@ Android 主机侧执行：
 
 ```sh
 CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -o build/inbound-bench-android-arm64 ./cmd/inbound-bench
-go build -o inbound-bench ./cmd/inbound-bench
-./inbound-bench android-run -config configs/android-run.example.json
+go build -o build/inbound-bench ./cmd/inbound-bench
+./build/inbound-bench android-run -config configs/android-run.example.json
 ```
 
 请先替换示例序列号、二进制路径和矩阵路径。默认示例仅运行 raw 回环矩阵。
@@ -92,4 +92,4 @@ go build -o inbound-bench ./cmd/inbound-bench
 重写后的矩阵放入 run ID 专属目录。若配置 `service`，status/stop/start 必须分别写成参数
 数组；runner 只在原服务确实运行时停止它，并在任何返回路径以不受原取消信号影响的超时
 上下文恢复。运行时请检查 `<matrix-id>-android-audit` 中实际保存的快照与日志。自动检查只覆盖登记标记的新增残留，详见 [Android 恢复说明](android.md)。工具有意不自动切换 USB gadget、移动数据、Wi-Fi、默认路由
-或充电状态，这些设备全局动作必须由测试者按第 3 节的拓扑说明准备。
+或充电状态，这些设备全局动作必须由测试者按实验协议第 3 节的拓扑说明准备。
