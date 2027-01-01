@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"unsafe"
 )
 
 type ProcessSnapshot struct {
@@ -79,14 +81,7 @@ func ReadProcess(pid int) (ProcessSnapshot, error) {
 		return ProcessSnapshot{}, err
 	}
 	result := ProcessSnapshot{UserTicks: userTicks, SystemTicks: systemTicks, MinorFaults: minorFaults, MajorFaults: majorFaults}
-	if schedstat, readErr := os.ReadFile(fmt.Sprintf("/proc/%d/schedstat", pid)); readErr == nil {
-		parts := strings.Fields(string(schedstat))
-		if len(parts) > 0 {
-			result.RunNanoseconds, _ = strconv.ParseUint(parts[0], 10, 64)
-		}
-	} else if !errors.Is(readErr, os.ErrNotExist) && !errors.Is(readErr, os.ErrPermission) {
-		return ProcessSnapshot{}, readErr
-	}
+	result.RunNanoseconds = processCPUNanoseconds(pid)
 	// Kernels without CONFIG_TASK_IO_ACCOUNTING omit io or its byte counters.
 	// The following mandatory status read still detects a vanished process.
 	var readOK, writeOK bool
@@ -185,15 +180,35 @@ func ReadProcess(pid int) (ProcessSnapshot, error) {
 	return result, nil
 }
 
+// /proc/PID/schedstat describes only the thread group leader. Linux's
+// MAKE_PROCESS_CPUCLOCK(pid, CPUCLOCK_SCHED) includes every thread, even
+// workers that have exited. Zero requests the /proc/PID/stat tick fallback.
+func processCPUNanoseconds(pid int) uint64 {
+	if pid <= 0 {
+		return 0
+	}
+	clockID := int32((^pid << 3) | 2)
+	var ts syscall.Timespec
+	_, _, errno := syscall.Syscall(syscall.SYS_CLOCK_GETTIME, uintptr(clockID), uintptr(unsafe.Pointer(&ts)), 0)
+	if errno != 0 || ts.Sec < 0 {
+		return 0
+	}
+	return uint64(ts.Nano())
+}
+
 func ProcessDelta(before, after ProcessSnapshot) (ProcessSnapshot, error) {
 	if before.IOUnavailable != after.IOUnavailable {
 		return ProcessSnapshot{}, errors.New("process I/O availability changed")
 	}
-	if after.UserTicks < before.UserTicks || after.SystemTicks < before.SystemTicks || after.RunNanoseconds < before.RunNanoseconds || after.ReadBytes < before.ReadBytes || after.WriteBytes < before.WriteBytes || after.MinorFaults < before.MinorFaults || after.MajorFaults < before.MajorFaults || after.VoluntarySwitches < before.VoluntarySwitches || after.InvoluntarySwitches < before.InvoluntarySwitches {
+	useClock := before.RunNanoseconds != 0 && after.RunNanoseconds != 0
+	if useClock && after.RunNanoseconds < before.RunNanoseconds {
+		return ProcessSnapshot{}, errors.New("process CPU clock moved backwards")
+	}
+	if after.UserTicks < before.UserTicks || after.SystemTicks < before.SystemTicks || after.ReadBytes < before.ReadBytes || after.WriteBytes < before.WriteBytes || after.MinorFaults < before.MinorFaults || after.MajorFaults < before.MajorFaults || after.VoluntarySwitches < before.VoluntarySwitches || after.InvoluntarySwitches < before.InvoluntarySwitches {
 		return ProcessSnapshot{}, errors.New("process counters moved backwards")
 	}
 	result := ProcessSnapshot{
-		UserTicks: after.UserTicks - before.UserTicks, SystemTicks: after.SystemTicks - before.SystemTicks, RunNanoseconds: after.RunNanoseconds - before.RunNanoseconds,
+		UserTicks: after.UserTicks - before.UserTicks, SystemTicks: after.SystemTicks - before.SystemTicks,
 		IOUnavailable: after.IOUnavailable, ReadBytes: after.ReadBytes - before.ReadBytes, WriteBytes: after.WriteBytes - before.WriteBytes,
 		MinorFaults: after.MinorFaults - before.MinorFaults, MajorFaults: after.MajorFaults - before.MajorFaults,
 		VoluntarySwitches: after.VoluntarySwitches - before.VoluntarySwitches, InvoluntarySwitches: after.InvoluntarySwitches - before.InvoluntarySwitches,
@@ -202,7 +217,9 @@ func ProcessDelta(before, after ProcessSnapshot) (ProcessSnapshot, error) {
 		BPFProgramDescriptors: after.BPFProgramDescriptors, BPFLinkDescriptors: after.BPFLinkDescriptors,
 		BPFMapMemlockBytes: after.BPFMapMemlockBytes, BPFMaps: after.BPFMaps,
 	}
-	if result.RunNanoseconds == 0 {
+	if useClock {
+		result.RunNanoseconds = after.RunNanoseconds - before.RunNanoseconds
+	} else {
 		ticks := result.UserTicks + result.SystemTicks
 		result.RunNanoseconds = ticks * 1_000_000_000 / clockTicksPerSecond()
 	}

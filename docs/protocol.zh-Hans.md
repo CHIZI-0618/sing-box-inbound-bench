@@ -231,8 +231,8 @@ frame、UDP benchmark header 以及 TCP/IP/Ethernet 头。真实链路字节数�
 
 ### 7.1 应用和进程
 
-- sing-box `utime + stime`；
-- benchmark client CPU；
+- sing-box 与 benchmark client 的进程 CPU 时间（含所有线程的用户态与内核态时间）。优先使用 Linux 进程 CPU 时钟，任一端不可用时，两端均使用 `/proc/PID/stat` 的 `utime + stime`。短窗口回退时受时钟节拍精度限制。
+- `/proc/PID/status` 的上下文切换计数仅覆盖主线程。
 - 服务端 CPU 和单核最大占用；
 - PSS、RSS、USS、VmHWM、VmSwap；
 - goroutine/线程、FD、TCP/UDP socket；

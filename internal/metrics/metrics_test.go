@@ -4,7 +4,9 @@ package metrics
 
 import (
 	"os"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/CHIZI-0618/sing-box-inbound-bench/internal/netdev"
 )
@@ -73,5 +75,41 @@ func TestProcessIOAvailability(t *testing.T) {
 	}
 	if _, err := ReadProcess(-1); err == nil {
 		t.Fatal("accepted absent process")
+	}
+}
+
+func TestProcessCPUClock(t *testing.T) {
+	before := processCPUNanoseconds(os.Getpid())
+	if before == 0 {
+		t.Skip("process clock unavailable")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	done := make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		end := time.Now().Add(40 * time.Millisecond)
+		for time.Now().Before(end) {
+		}
+		close(done)
+	}()
+	<-done
+	after := processCPUNanoseconds(os.Getpid())
+	if after <= before || after-before < 1_000_000 {
+		t.Fatalf("missing worker CPU time: %d -> %d", before, after)
+	}
+}
+
+func TestProcessDeltaClockSources(t *testing.T) {
+	tick := uint64(1_000_000_000) / clockTicksPerSecond()
+	for _, tc := range []struct{ start, end, want uint64 }{{0, 0, tick}, {0, 800, tick}, {700, 0, tick}, {700, 800, 100}, {700, 700, 0}} {
+		got, err := ProcessDelta(ProcessSnapshot{RunNanoseconds: tc.start}, ProcessSnapshot{RunNanoseconds: tc.end, UserTicks: 1})
+		if err != nil || got.RunNanoseconds != tc.want {
+			t.Fatalf("%+v: got %d, %v", tc, got.RunNanoseconds, err)
+		}
+	}
+	if _, err := ProcessDelta(ProcessSnapshot{RunNanoseconds: 800}, ProcessSnapshot{RunNanoseconds: 700}); err == nil {
+		t.Fatal("accepted clock regression")
 	}
 }
